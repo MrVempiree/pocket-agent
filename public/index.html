@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pocket-agent</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#111;color:#eee;display:flex;flex-direction:column;height:100dvh}
+header{padding:12px 16px;background:#1c1c1c;display:flex;justify-content:space-between;align-items:center}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:85%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;word-break:break-word}
+.me{align-self:flex-end;background:#2563eb}.agent{align-self:flex-start;background:#262626}
+.status{align-self:center;color:#999;font-size:13px;background:none}
+form{display:flex;gap:8px;padding:12px;background:#1c1c1c}
+input{flex:1;padding:12px;border-radius:12px;border:1px solid #333;background:#111;color:#eee;font-size:16px}
+button{padding:12px 16px;border-radius:12px;border:0;background:#2563eb;color:#fff;font-size:15px}
+#kill{background:#b91c1c}.perm{align-self:center;background:#3a2a00;padding:12px;border-radius:12px;text-align:center}
+.perm button{margin:6px}
+</style></head><body>
+<header><strong>pocket-agent</strong><span><button id="cancel" type="button">Stop</button> <button id="kill" type="button">Kill</button></span></header>
+<div id="log"></div>
+<form id="f"><input id="t" placeholder="Message your laptop agent…" autocomplete="off"><button>Send</button></form>
+<script>
+const h=new URLSearchParams(location.hash.slice(1));
+const room=h.get('room'),code=h.get('code'),keyB64=h.get('key');
+const log=document.getElementById('log');
+const token=localStorage.getItem('pa-token')||[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,'0')).join('');
+localStorage.setItem('pa-token',token);
+function add(cls,text){const d=document.createElement('div');d.className='msg '+cls;d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+const unb64u=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+let key;
+async function initKey(){key=await crypto.subtle.importKey('raw',unb64u(keyB64),{name:'AES-GCM'},false,['encrypt','decrypt'])}
+async function enc(obj){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(obj)));return b64u(iv)+'.'+b64u(ct)}
+async function dec(p){const[a,b]=p.split('.');const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64u(a)},key,unb64u(b));return JSON.parse(new TextDecoder().decode(pt))}
+async function post(path,data){const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j}
+async function send(obj){await post('/api/send',{room,who:'phone',token,payload:await enc(obj)})}
+async function poll(){while(true){try{const msgs=await post('/api/poll',{room,who:'phone',token,waitMs:25000});
+for(const m of msgs){if(m.kind==='peer-left'){add('status','Laptop disconnected.');continue}if(m.kind!=='msg')continue;
+const o=await dec(m.payload).catch(()=>null);if(!o)continue;
+if(o.type==='agent-text')add('agent',o.text);
+else if(o.type==='status')add('status',o.text);
+else if(o.type==='done')add('status','Done.');
+else if(o.type==='permission'){const d=add('perm','Agent wants to do: '+o.title);
+const y=document.createElement('button');y.textContent='Allow';const n=document.createElement('button');n.textContent='Deny';
+y.onclick=()=>{send({type:'permission-answer',id:o.id,allow:true});d.remove()};
+n.onclick=()=>{send({type:'permission-answer',id:o.id,allow:false});d.remove()};
+d.append(document.createElement('br'),y,n);}
+}}catch(e){add('status','Reconnecting…');await new Promise(r=>setTimeout(r,3000))}}}
+(async()=>{if(!room||!keyB64){add('status','Open the pairing link from your laptop (scan the QR code).');return}
+await initKey();
+try{await post('/api/phone-join',{room,code,token});add('status','Paired with your laptop.');}
+catch(e){add('status','Pairing failed: '+e.message+' — scan a fresh QR on the laptop.');return}
+poll();})();
+document.getElementById('f').onsubmit=async e=>{e.preventDefault();const t=document.getElementById('t');const v=t.value.trim();if(!v)return;t.value='';add('me',v);try{await send({type:'prompt',text:v})}catch(err){add('status','Send failed: '+err.message)}};
+document.getElementById('cancel').onclick=()=>send({type:'cancel'});
+document.getElementById('kill').onclick=()=>{if(confirm('Kill the agent on your laptop?'))send({type:'kill'})};
+</script></body></html>

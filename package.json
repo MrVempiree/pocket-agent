@@ -1,0 +1,10 @@
+{
+  "name": "pocket-agent",
+  "version": "0.1.0",
+  "description": "Control your laptop AI coding agent from your phone chat. QR pairing, end-to-end encrypted, any ACP agent.",
+  "bin": { "pocket-agent": "bin/pocket-agent.js" },
+  "scripts": { "test": "node --test test/*.test.js", "start": "node bin/pocket-agent.js host" },
+  "keywords": ["ai-agent","acp","claude-code","codex","remote","mobile","coding-agent","qr-pairing"],
+  "license": "MIT",
+  "engines": { "node": ">=18" }
+}
